@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#00463c">
+<meta name="robots" content="noindex, nofollow">
+<title>Front Door</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, trustworthy home-security control, no gimmicks
+   IDEA: a transit-style status board for one door: one big state, one big action
+   PICTURE: the lock ring (state + hold-to-unlock progress) is the hero
+   COLOUR+TYPE: deep green ground, lime-white text, coral for trouble; Inter Tight + Inter
+   LAYOUT: green status band on top, stats row, live activity, management cards below */
+:root{color-scheme:light dark;
+--g:#00463c;--g2:#0b5a4d;--lime:#e6f5c8;--coral:#ff6f59;--amber:#ffb547;
+--bg:light-dark(#f4f6f3,#0c1513);--card:light-dark(#ffffff,#13201d);--ink:light-dark(#10201c,#e7efe9);
+--mute:light-dark(#5a6b66,#93a8a1);--line:light-dark(#dfe6e2,#22332f);--field:light-dark(#f1f4f2,#0f1a18)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;margin:0;line-height:1.1;text-wrap:balance}
+button,input,select{font:inherit;font-size:16px}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 16px;font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(4vw,16px)}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ============ CONNECT SCREEN ============ -->
+<style>
+#login{min-height:100vh;background:var(--g);color:var(--lime);display:grid;place-items:center;padding:24px max(4vw,16px)}
+#login form{width:min(440px,100%);display:grid;gap:14px}
+#login h1{font-size:clamp(32px,7vw,44px)}
+#login p{margin:0;color:#b9d8cc}
+.fld{display:grid;gap:6px}
+.fld label{font-size:14px;font-weight:600}
+.fld input{height:48px;border-radius:12px;border:1px solid #2f7466;background:#06362e;color:#fff;padding:0 14px}
+.fld small{color:#9cc4b6;font-size:13px}
+.chk{display:flex;gap:10px;align-items:center;font-size:14px}
+.chk input{width:20px;height:20px}
+.go{background:var(--lime);color:var(--g);font-size:17px;height:52px}
+.err{color:#ffd2ca;font-size:14px;min-height:20px}
+</style>
+<section id="login">
+  <form id="loginForm" autocomplete="on">
+    <h1>Front door</h1>
+    <p>Connect to your lock through your cloud MQTT broker.</p>
+    <div class="fld"><label for="fHost">Broker host</label>
+      <input id="fHost" required placeholder="xxxx.emqxsl.com  or  xxxx.hivemq.cloud" autocapitalize="off" spellcheck="false"></div>
+    <div class="fld"><label for="fUser">Broker username</label>
+      <input id="fUser" required autocapitalize="off" autocomplete="username"></div>
+    <div class="fld"><label for="fPass">Broker password</label>
+      <input id="fPass" type="password" required autocomplete="current-password"></div>
+    <div class="fld"><label for="fId">Door ID</label>
+      <input id="fId" required placeholder="door-7k3q" autocapitalize="off" spellcheck="false">
+      <small>Same as DEVICE_ID in the firmware.</small></div>
+    <div class="fld"><label for="fSecret">Admin passphrase</label>
+      <input id="fSecret" type="password" autocomplete="off" placeholder="Needed to unlock or change anything">
+      <small>Signs every command on this phone. It is never sent anywhere.</small></div>
+    <label class="chk"><input type="checkbox" id="fRemember" checked> Remember broker details on this device</label>
+    <label class="chk"><input type="checkbox" id="fRememberSecret"> Also remember the passphrase (only on your own phone)</label>
+    <div class="err" id="loginErr" role="alert"></div>
+    <button class="go" type="submit">Connect</button>
+  </form>
+</section>
+
+<!-- ============ STATUS BAND ============ -->
+<style>
+#app header{background:var(--g);color:var(--lime);padding:calc(14px + env(safe-area-inset-top)) 0 28px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.top h1{font-size:22px}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.pill{font-size:13px;font-weight:600;padding:6px 12px;border-radius:99px;background:#0b5a4d;color:var(--lime);white-space:nowrap}
+.pill.bad{background:var(--coral);color:#3a0c05}.pill.warn{background:var(--amber);color:#3a2600}.pill.ok{background:#1e7a5f}
+.ghost{background:transparent;color:var(--lime);border:1px solid #2f7466}
+.hero{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:clamp(20px,5vw,56px);align-items:center;margin-top:22px}
+.ring{position:relative;aspect-ratio:1;width:100%;max-width:300px;justify-self:center;user-select:none;touch-action:none}
+.ring>svg{position:absolute;inset:0;width:100%;height:100%}
+.ring button{position:absolute;inset:14%;border-radius:50%;background:#06362e;color:var(--lime);display:grid;place-items:center;align-content:center;gap:6px;padding:0;border:2px solid #2f7466}
+.ring button:disabled{opacity:.55;cursor:not-allowed}
+.ring .icon{width:52px;height:52px}
+.ring .lbl{font-family:"Inter Tight",sans-serif;font-size:clamp(22px,5vw,30px);font-weight:700}
+.ring .hint{font-size:13px;color:#9cc4b6}
+.state h2{font-size:clamp(32px,6vw,52px);line-height:1.05}
+.state p{margin:8px 0 0;color:#cfe6dc;max-width:46ch}
+.alerts{display:grid;gap:8px;margin-top:16px}
+.alert{background:var(--coral);color:#3a0c05;border-radius:12px;padding:10px 14px;font-weight:600;display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.alert.warn{background:var(--amber);color:#3a2600}
+.alert button{min-height:36px;background:#3a0c05;color:#fff;font-size:14px}
+@media(max-width:640px){.hero{grid-template-columns:1fr;text-align:center}.state p{margin-inline:auto}.ring{max-width:240px}}
+</style>
+<div id="app" class="hidden">
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1 id="doorName">Front door</h1>
+      <div class="pills">
+        <span class="pill" id="pCloud">Connecting…</span>
+        <span class="pill" id="pDoor">Door: waiting</span>
+        <button class="ghost" id="btnLogout" type="button">Sign out</button>
+      </div>
+    </div>
+    <div class="hero">
+      <div class="ring" id="ring">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="46" fill="none" stroke="#0b5a4d" stroke-width="5"/>
+          <circle id="prog" cx="50" cy="50" r="46" fill="none" stroke="#e6f5c8" stroke-width="5" stroke-linecap="round"
+            stroke-dasharray="289" stroke-dashoffset="289" transform="rotate(-90 50 50)"/>
+        </svg>
+        <button id="btnUnlock" type="button" aria-label="Hold to unlock">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <rect x="5" y="10.5" width="14" height="10" rx="2"/><path id="shackle" d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.4"/>
+          </svg>
+          <span class="lbl" id="ringLbl">Locked</span>
+          <span class="hint" id="ringHint">Hold to unlock</span>
+        </button>
+      </div>
+      <div class="state">
+        <h2 id="stateTitle">Waiting for the door</h2>
+        <p id="stateSub">Status appears here as soon as the lock reports in.</p>
+        <div class="alerts" id="alerts"></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ============ STATS ============ -->
+<style>
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-top:-14px;position:relative}
+.stat{background:var(--card);padding:14px 16px}
+.stat b{display:block;font-family:"Inter Tight",sans-serif;font-size:clamp(19px,2.2vw,24px);line-height:1.2}
+.stat span{font-size:13px;color:var(--mute)}
+.stat .bad{color:var(--coral)}
+</style>
+<div class="wrap">
+  <div class="stats" id="stats">
+    <div class="stat"><b id="sFingers">–</b><span>Fingers stored</span></div>
+    <div class="stat"><b id="sCards">–</b><span>Cards stored</span></div>
+    <div class="stat"><b id="sMode">–</b><span>Access rule</span></div>
+    <div class="stat"><b id="sSensors">–</b><span>Sensors</span></div>
+    <div class="stat"><b id="sWifi">–</b><span>Wi-Fi signal</span></div>
+    <div class="stat"><b id="sUp">–</b><span>Running for</span></div>
+  </div>
+</div>
+
+<!-- ============ ACTIVITY + MANAGE ============ -->
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;padding-top:24px;padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+@media(max-width:860px){.main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.card h3{font-size:19px;margin-bottom:4px}
+.card .sub{color:var(--mute);font-size:14px;margin:0 0 14px}
+.feedhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.sec{background:var(--field);color:var(--ink);border:1px solid var(--line)}
+.feed{list-style:none;margin:0;padding:0;max-height:560px;overflow:auto}
+.feed li{display:grid;grid-template-columns:62px minmax(0,1fr);gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.feed time{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;padding-top:1px}
+.feed .open{color:light-dark(#0b7a52,#7fe0b0);font-weight:600}.feed .deny{color:var(--coral);font-weight:600}
+.empty{color:var(--mute);font-size:14px;padding:12px 0}
+.grp{display:grid;gap:10px;padding:14px 0;border-top:1px solid var(--line)}
+.grp:first-of-type{border-top:0;padding-top:4px}
+.grp h4{margin:0;font-size:15px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row input{flex:1 1 140px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:0 12px}
+.pri{background:var(--g);color:var(--lime)}
+.dan{background:transparent;color:var(--coral);border:1px solid var(--coral)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{border-radius:0;background:var(--field);color:var(--ink);font-weight:500}
+.seg button[aria-pressed=true]{background:var(--g);color:var(--lime);font-weight:600}
+pre.out{margin:0;white-space:pre-wrap;word-break:break-word;background:var(--field);border-radius:12px;padding:12px;font-size:13px;max-height:260px;overflow:auto}
+</style>
+<div class="wrap main">
+  <section class="card" aria-labelledby="hFeed">
+    <div class="feedhead">
+      <h3 id="hFeed">Activity</h3>
+      <button class="sec" id="btnHistory" type="button">Load history</button>
+    </div>
+    <ul class="feed" id="feed"><li class="empty">Live events from the door appear here.</li></ul>
+  </section>
+
+  <section class="card" aria-labelledby="hManage">
+    <h3 id="hManage">Manage</h3>
+    <p class="sub">Every action is signed with your passphrase.</p>
+
+    <div class="grp">
+      <h4>Add people</h4>
+      <div class="row">
+        <button class="pri" data-cmd="enroll_window" type="button">Open 15 s enroll window</button>
+        <button class="sec" data-cmd="enroll_finger" data-wait="45000" type="button">Enroll a finger now</button>
+      </div>
+      <p class="sub" style="margin:0">The next card or finger shown at the door is added. Showing a card that is already stored removes it.</p>
+    </div>
+
+    <div class="grp">
+      <h4>Access rule</h4>
+      <div class="row" style="align-items:center">
+        <div class="seg" role="group" aria-label="Access rule">
+          <button type="button" id="mAny" aria-pressed="false">Card or finger</button>
+          <button type="button" id="mBoth" aria-pressed="false">Card and finger</button>
+        </div>
+        <button class="dan" id="btnLockdown" type="button">Turn on lockdown</button>
+      </div>
+    </div>
+
+    <div class="grp">
+      <h4>Cards</h4>
+      <div class="row">
+        <input id="cardUid" placeholder="Card UID, e.g. A1B2C3D4" autocapitalize="characters" spellcheck="false">
+      </div>
+      <div class="row">
+        <button class="sec" data-cmd="add_card" data-arg="cardUid" type="button">Add</button>
+        <button class="sec" data-cmd="del_card" data-arg="cardUid" type="button">Remove</button>
+        <button class="sec" data-cmd="admin" data-arg="cardUid" type="button">Make admin card</button>
+        <button class="sec" data-cmd="cards" type="button">List cards</button>
+      </div>
+    </div>
+
+    <div class="grp">
+      <h4>Fingers</h4>
+      <div class="row">
+        <input id="fpId" inputmode="numeric" placeholder="Finger id, e.g. 3">
+        <button class="sec" data-cmd="del_finger" data-arg="fpId" type="button">Delete finger</button>
+        <button class="sec" data-cmd="fingers" type="button">Count</button>
+      </div>
+    </div>
+
+    <div class="grp">
+      <h4>System</h4>
+      <div class="row">
+        <button class="sec" data-cmd="clear" type="button">Clear alarm</button>
+        <button class="sec" data-cmd="status" type="button">Refresh</button>
+        <button class="sec" data-cmd="reboot" data-confirm="Reboot the lock controller?" type="button">Reboot</button>
+      </div>
+      <div class="row">
+        <button class="dan" data-cmd="wipe_cards" data-confirm="Erase ALL cards and the admin card?" data-typed="WIPE" type="button">Erase all cards</button>
+        <button class="dan" data-cmd="wipe_fingers" data-confirm="Erase ALL fingerprints from the sensor?" data-typed="WIPE" type="button">Erase all fingers</button>
+      </div>
+      <pre class="out hidden" id="out" aria-live="polite"></pre>
+    </div>
+  </section>
+</div>
+</div>
+
+<!-- ============ DIALOG + TOAST ============ -->
+<style>
+#dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:16px;z-index:20}
+#dlg .box{background:var(--card);color:var(--ink);border-radius:16px;padding:20px;width:min(400px,100%);display:grid;gap:12px}
+#dlg input{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:0 12px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#10201c;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;max-width:calc(100% - 32px);z-index:30;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+#toast.bad{background:var(--coral);color:#3a0c05}
+</style>
+<div id="dlg" class="hidden" role="dialog" aria-modal="true" aria-labelledby="dlgMsg">
+  <div class="box">
+    <p id="dlgMsg" style="margin:0;font-weight:600"></p>
+    <input id="dlgInput" class="hidden" autocapitalize="characters">
+    <div class="row" style="justify-content:flex-end">
+      <button class="sec" id="dlgNo" type="button">Cancel</button>
+      <button class="pri" id="dlgYes" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="hidden" role="status"></div>
+
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder();
+const store = {
+  get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k){ try { localStorage.removeItem(k); } catch {} }
+};
+let cfg = null, client = null, T = null, secret = '', st = null, lastStatusRx = 0;
+const pending = new Map();
+let feedEmpty = true;
+
+// ---------- crypto: HMAC-SHA256(passphrase, cmd\narg\nts\nnonce\ndeviceId) ----------
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2,'0')).join('');
+async function signCmd(key, cmd, arg, ts, nonce, id){
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', k, enc.encode([cmd, arg, ts, nonce, id].join('\n'))));
+}
+const newNonce = () => hex(crypto.getRandomValues(new Uint8Array(8)));
+
+// ---------- UI helpers ----------
+let toastT;
+function toast(msg, bad){ const t = $('toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; clearTimeout(toastT); toastT = setTimeout(() => t.className = 'hidden', 4200); }
+function ask(msg, typed){
+  return new Promise(res => {
+    $('dlgMsg').textContent = typed ? `${msg} Type ${typed} to confirm.` : msg;
+    const inp = $('dlgInput'); inp.value = ''; inp.classList.toggle('hidden', !typed);
+    $('dlg').classList.remove('hidden'); (typed ? inp : $('dlgYes')).focus();
+    const done = ok => { $('dlg').classList.add('hidden'); $('dlgYes').onclick = $('dlgNo').onclick = null; res(ok); };
+    $('dlgYes').onclick = () => done(!typed || inp.value.trim().toUpperCase() === typed);
+    $('dlgNo').onclick = () => done(false);
+  });
+}
+async function needSecret(){
+  if (secret) return true;
+  $('dlgMsg').textContent = 'Enter your admin passphrase to sign this command.';
+  const inp = $('dlgInput'); inp.type = 'password'; inp.value = ''; inp.classList.remove('hidden');
+  $('dlg').classList.remove('hidden'); inp.focus();
+  return new Promise(res => {
+    const done = ok => { $('dlg').classList.add('hidden'); inp.type = 'text'; if (ok && inp.value) secret = inp.value; res(ok && !!secret); };
+    $('dlgYes').onclick = () => done(true); $('dlgNo').onclick = () => done(false);
+  });
+}
+const fmtTime = s => { if (!s || s < 1600000000) return '—'; const d = new Date(s*1000);
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : d.toLocaleDateString([], {day:'numeric', month:'short'}); };
+const fmtUp = s => s >= 86400 ? `${Math.floor(s/86400)} d ${Math.floor(s%86400/3600)} h` : s >= 3600 ? `${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} m` : `${Math.floor(s/60)} min`;
+const ago = s => { const d = Math.max(0, Date.now()/1000 - s); return d < 90 ? 'just now' : d < 3600 ? `${Math.round(d/60)} min ago` : d < 86400 ? `${Math.round(d/3600)} h ago` : `${Math.round(d/86400)} d ago`; };
+
+function addFeed(t, msg, prepend = true){
+  const ul = $('feed');
+  if (feedEmpty){ ul.textContent = ''; feedEmpty = false; }
+  const li = document.createElement('li');
+  const tm = document.createElement('time'); tm.textContent = fmtTime(t);
+  const sp = document.createElement('span'); sp.textContent = msg;
+  if (/^OPEN by/.test(msg)) sp.className = 'open';
+  if (/DENIED|ALARM|LOCKOUT|refused|Wrong/i.test(msg)) sp.className = 'deny';
+  li.append(tm, sp);
+  prepend ? ul.prepend(li) : ul.append(li);
+  while (ul.children.length > 150) ul.lastChild.remove();
+}
+
+// ---------- status rendering ----------
+function render(){
+  const online = st && st.online && (Date.now()/1000 - lastStatusRx) < 95;
+  const pD = $('pDoor');
+  if (!st){ pD.textContent = 'Door: waiting'; pD.className = 'pill warn'; }
+  else if (!online){ pD.textContent = st.time ? `Door offline · seen ${ago(st.time)}` : 'Door offline'; pD.className = 'pill bad'; }
+  else { pD.textContent = 'Door online'; pD.className = 'pill ok'; }
+
+  const unlocked = st && st.lock === 'unlocked';
+  $('ringLbl').textContent = !st ? '—' : unlocked ? 'Unlocked' : 'Locked';
+  $('shackle').setAttribute('d', unlocked ? 'M8 10.5V7.5a4 4 0 0 1 7.6-1.7' : 'M8 10.5V7.5a4 4 0 0 1 8 0v3');
+  $('btnUnlock').disabled = !online;
+  $('ringHint').textContent = online ? 'Hold to unlock' : 'Unavailable';
+
+  if (!st){ return; }
+  const doorTxt = st.door === 'open' ? 'Door is open' : st.door === 'closed' ? 'Door is shut' : '';
+  $('stateTitle').textContent = st.lockdown ? 'Lockdown is on' : unlocked ? 'Unlocked now' : 'Locked and secure';
+  $('stateSub').textContent = [doorTxt, st.last ? `Last opened by ${st.last}${st.lastT ? ' · ' + ago(st.lastT) : ''}` : 'No openings since the last restart'].filter(Boolean).join('. ') + '.';
+
+  const al = $('alerts'); al.textContent = '';
+  const addAlert = (txt, warn, btn) => { const d = document.createElement('div'); d.className = 'alert' + (warn ? ' warn' : '');
+    const s = document.createElement('span'); s.textContent = txt; d.append(s);
+    if (btn){ const b = document.createElement('button'); b.type = 'button'; b.textContent = btn.label; b.onclick = btn.fn; d.append(b); }
+    al.append(d); };
+  if (st.alarm) addAlert(`Alarm: ${st.alarm}`, false, {label:'Clear', fn:() => send('clear')});
+  if (st.lockout > 0) addAlert(`Keypad locked out for ${st.lockout} s after wrong tries`, false, {label:'Clear', fn:() => send('clear')});
+  if (st.lockdown) addAlert('Lockdown: cards and fingers will not open the door', true, {label:'Turn off', fn:() => send('lockdown','off')});
+  if (st.enroll) addAlert('Enroll window open: show a new card or finger at the door', true);
+  if (!st.admin) addAlert('No admin card set yet', true);
+
+  $('sFingers').textContent = st.fingers ?? '–';
+  $('sCards').textContent = st.cards ?? '–';
+  $('sMode').textContent = st.mode === 'both' ? 'Card + finger' : 'Card or finger';
+  const sens = $('sSensors'); const okS = st.fp && st.rfid;
+  sens.textContent = okS ? 'All OK' : !st.fp && !st.rfid ? 'Both offline' : !st.fp ? 'Finger offline' : 'RFID offline';
+  sens.className = okS ? '' : 'bad';
+  $('sWifi').textContent = st.rssi ? `${st.rssi} dBm` : '–';
+  $('sUp').textContent = st.up ? fmtUp(st.up) : '–';
+  $('mAny').setAttribute('aria-pressed', st.mode !== 'both');
+  $('mBoth').setAttribute('aria-pressed', st.mode === 'both');
+  $('btnLockdown').textContent = st.lockdown ? 'Turn off lockdown' : 'Turn on lockdown';
+}
+setInterval(render, 15000);
+
+// ---------- MQTT ----------
+function setCloud(txt, cls){ const p = $('pCloud'); p.textContent = txt; p.className = 'pill ' + (cls || ''); }
+function connect(){
+  T = { status:`door/${cfg.id}/status`, event:`door/${cfg.id}/event`, resp:`door/${cfg.id}/resp`, cmd:`door/${cfg.id}/cmd` };
+  setCloud('Connecting…', 'warn');
+  client = mqtt.connect(`wss://${cfg.host}:${cfg.port}/mqtt`, {
+    username: cfg.user, password: cfg.pass, clientId: 'web-' + newNonce(),
+    reconnectPeriod: 4000, connectTimeout: 12000, clean: true, protocolVersion: 4
+  });
+  let first = true;
+  client.on('connect', () => {
+    setCloud('Cloud connected', 'ok');
+    client.subscribe([T.status, T.event, T.resp], {qos:1});
+    if (first){ first = false; $('login').classList.add('hidden'); $('app').classList.remove('hidden'); }
+  });
+  client.on('reconnect', () => setCloud('Reconnecting…', 'warn'));
+  client.on('offline', () => setCloud('Offline', 'bad'));
+  client.on('error', e => {
+    const m = /auth|not authorized|bad user/i.test(String(e && e.message)) ? 'Broker username or password is wrong' : 'Cannot reach the broker';
+    if (first){ $('loginErr').textContent = m; client.end(true); client = null; } else setCloud(m, 'bad');
+  });
+  client.on('message', (topic, payload) => {
+    let d; try { d = JSON.parse(new TextDecoder().decode(payload)); } catch { return; }
+    if (topic === T.status){ st = d; lastStatusRx = d.online ? Date.now()/1000 : 0; render(); }
+    else if (topic === T.event){ addFeed(d.t, String(d.msg ?? '')); }
+    else if (topic === T.resp){
+      const p = pending.get(d.nonce); if (!p) return;
+      pending.delete(d.nonce); clearTimeout(p.timer); p.resolve(d);
+    }
+  });
+}
+
+async function send(cmd, arg = '', wait = 20000){
+  if (!client || !client.connected){ toast('Not connected to the cloud', true); return null; }
+  if (!await needSecret()) return null;
+  const ts = Math.floor(Date.now()/1000), nonce = newNonce();
+  const sig = await signCmd(secret, cmd, arg, ts, nonce, cfg.id);
+  const res = await new Promise(resolve => {
+    const timer = setTimeout(() => { pending.delete(nonce); resolve({ok:false, msg:'No answer from the door'}); }, wait);
+    pending.set(nonce, {resolve, timer});
+    client.publish(T.cmd, JSON.stringify({cmd, arg, ts, nonce, sig}), {qos:1, retain:false});
+  });
+  if (!res.ok && /passphrase/i.test(res.msg)) { secret = ''; store.del('doorSecret'); }
+  toast(res.msg.split('\n')[0], !res.ok);
+  return res;
+}
+
+// ---------- hold-to-unlock ----------
+{
+  const btn = $('btnUnlock'), prog = $('prog'), HOLD = 900, LEN = 289;
+  let t0 = 0, raf = 0;
+  const reset = () => { cancelAnimationFrame(raf); t0 = 0; prog.style.strokeDashoffset = LEN; };
+  const tick = now => { const p = Math.min(1, (now - t0) / HOLD); prog.style.strokeDashoffset = LEN * (1 - p);
+    if (p < 1) raf = requestAnimationFrame(tick); else { reset(); if (navigator.vibrate) navigator.vibrate(30); send('unlock'); } };
+  btn.addEventListener('pointerdown', e => { if (btn.disabled) return; e.preventDefault(); btn.setPointerCapture(e.pointerId); t0 = performance.now(); raf = requestAnimationFrame(tick); });
+  ['pointerup','pointercancel','pointerleave'].forEach(ev => btn.addEventListener(ev, reset));
+  btn.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && !btn.disabled){ e.preventDefault(); send('unlock'); } });
+}
+
+// ---------- manage buttons ----------
+document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', async () => {
+  let arg = '';
+  if (b.dataset.arg){ arg = $(b.dataset.arg).value.trim(); if (!arg){ toast('Fill in the box first', true); $(b.dataset.arg).focus(); return; } }
+  if (b.dataset.confirm && !await ask(b.dataset.confirm, b.dataset.typed)) return;
+  b.disabled = true;
+  if (b.dataset.cmd === 'enroll_finger') toast('Place the finger on the sensor, then again when asked');
+  const res = await send(b.dataset.cmd, arg, +b.dataset.wait || 20000);
+  b.disabled = false;
+  if (res && res.ok && res.msg.includes('\n')){ const o = $('out'); o.textContent = res.msg; o.classList.remove('hidden'); }
+}));
+$('mAny').onclick = () => send('mode', 'any');
+$('mBoth').onclick = () => send('mode', 'both');
+$('btnLockdown').onclick = async () => {
+  const on = !(st && st.lockdown);
+  if (on && !await ask('Turn on lockdown? Cards and fingers stop working until you turn it off.')) return;
+  send('lockdown', on ? 'on' : 'off');
+};
+$('btnHistory').onclick = async () => {
+  const res = await send('log'); if (!res || !res.ok) return;
+  const lines = res.msg.trim().split('\n').reverse();
+  $('feed').textContent = ''; feedEmpty = true;
+  lines.forEach(l => { const i = l.indexOf(' '); addFeed(+l.slice(0, i), l.slice(i + 1)); });
+};
+
+// ---------- login ----------
+$('loginForm').addEventListener('submit', e => {
+  e.preventDefault(); $('loginErr').textContent = '';
+  cfg = { host: $('fHost').value.trim().replace(/^(wss?|mqtts?):\/\//, '').replace(/[:/].*$/, ''), port: ((($('fHost').value.match(/:(\d{2,5})/)||[])[1]) || (/emqx/i.test($('fHost').value) ? 8084 : 8884)), user: $('fUser').value.trim(), pass: $('fPass').value, id: $('fId').value.trim() };
+  secret = $('fSecret').value;
+  if ($('fRemember').checked) store.set('doorCfg', cfg); else store.del('doorCfg');
+  if ($('fRememberSecret').checked && secret) store.set('doorSecret', secret); else store.del('doorSecret');
+  if (typeof mqtt === 'undefined'){ $('loginErr').textContent = 'Could not load the MQTT library. Check the internet connection.'; return; }
+  if (!window.isSecureContext){ $('loginErr').textContent = 'Open this page over https (e.g. GitHub Pages) so commands can be signed.'; return; }
+  connect();
+});
+$('btnLogout').onclick = () => { if (client) client.end(true); client = null; st = null; secret = '';
+  store.del('doorCfg'); store.del('doorSecret'); $('app').classList.add('hidden'); $('login').classList.remove('hidden'); };
+
+const saved = store.get('doorCfg');
+if (saved){ $('fHost').value = saved.host; $('fUser').value = saved.user; $('fPass').value = saved.pass; $('fId').value = saved.id; }
+const savedSecret = store.get('doorSecret');
+if (savedSecret){ $('fSecret').value = savedSecret; $('fRememberSecret').checked = true; }
+if (saved && typeof mqtt !== 'undefined' && window.isSecureContext){ cfg = saved; secret = savedSecret || ''; connect(); }
+render();
+}
+</script>
+</body>
+</html>
